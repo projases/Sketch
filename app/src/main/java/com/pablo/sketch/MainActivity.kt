@@ -112,7 +112,7 @@ fun NoteScreen() {
                         }
                     drawPath(
                         path = path,
-                        color = Color(stroke.color.toULong()),
+                        color = Color(stroke.color),
                         // make it look like a pencil stroke with round caps and joins
                         style =
                             ComposeStroke(
@@ -174,5 +174,53 @@ fun NoteScreen() {
                 Text("Set Lockscreen")
             }
         }
+    }
+}
+
+// TODO: change to send over Firebase to other phones and change name to "Send sketch"
+fun setLockScreenWallpaper(
+    context: Context,
+    strokes: List<StrokeData>,
+): Boolean {
+    return try {
+        // create a bitmap with the same dimensions as the screen
+        val metrics = context.resources.displayMetrics
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.parseColor("#121212"))
+
+        val paint =
+            // create a paint object with anti-aliasing and round caps and joins for smooth strokes
+            Paint().apply {
+                isAntiAlias = true
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+
+        strokes.forEach { stroke ->
+            // skip strokes with less than 2 points
+            if (stroke.points.size < 2) return@forEach
+            paint.color = stroke.color.toInt()
+            paint.strokeWidth = stroke.width
+
+            val path = android.graphics.Path()
+            val first = stroke.points.first()
+            path.moveTo(first.first * width, first.second * height)
+            stroke.points.drop(1).forEach { (nx, ny) ->
+                path.lineTo(nx * width, ny * height)
+            }
+            canvas.drawPath(path, paint)
+        }
+
+        val wm = WallpaperManager.getInstance(context)
+        wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_LOCK)
+        true
+    } catch (e: Exception) {
+        e.printStackTrace()
+        false
     }
 }
