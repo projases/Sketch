@@ -231,16 +231,7 @@ fun uploadSketch(
         hashMapOf(
             "updatedAt" to System.currentTimeMillis(),
             "strokes" to
-                strokes.map { stroke ->
-                    hashMapOf(
-                        "color" to stroke.color,
-                        "width" to stroke.width,
-                        "points" to
-                            stroke.points.map { (x, y) ->
-                                hashMapOf("x" to x, "y" to y)
-                            },
-                    )
-                },
+                strokes.map { it.toFirestoreMap() },
         )
 
     db
@@ -268,27 +259,35 @@ fun listenForSketches(
             val strokesData = snapshot.get("strokes") as? List<*> ?: return@addSnapshotListener
 
             // convert the strokes data to a list of StrokeData objects
-            val strokes =
-                strokesData.mapNotNull { strokeMap ->
-                    val map = strokeMap as? Map<*, *> ?: return@mapNotNull null
-
-                    val color = (map["color"] as? Number)?.toLong() ?: return@mapNotNull null
-                    val width = (map["width"] as? Number)?.toFloat() ?: DEFAULT_STROKE_WIDTH
-                    val pointsData = map["points"] as? List<*> ?: return@mapNotNull null
-
-                    val points =
-                        pointsData.mapNotNull { pointItem ->
-                            val point = pointItem as? Map<*, *> ?: return@mapNotNull null
-                            val x = (point["x"] as? Number)?.toFloat() ?: return@mapNotNull null
-                            val y = (point["y"] as? Number)?.toFloat() ?: return@mapNotNull null
-                            Pair(x, y)
-                        }
-
-                    StrokeData(points = points, color = color, width = width)
-                }
+            val strokes = strokesData.mapNotNull(::strokeFromFirestoreMap)
             onNewSketch(strokes)
         }
 }
+
+// ////// Serialization logic////////////////////////////////////
+fun StrokData.toFirestoreMap(): Map<String, Any> =
+    hashMapOf(
+        "color" to color,
+        "width" to width,
+        "points" to points.map { (x, y) -> hashMapOf("x" to x, "y" to y) },
+    )
+
+fun strokeFromFirestoreMap(map: Map<String, Any>): StrokeData? {
+    val color = (map["color"] as? Number)?.toLong() ?: return null
+    val width = (map["width"] as? Number)?.toFloat() ?: DEFAULT_STROKE_WIDTH
+    val pointsData = map["points"] as? List<*> ?: return null
+
+    val points =
+        pointsData.mapNotNull { pointItem ->
+            val point = pointItem as? Map<*, *> ?: return@mapNotNull null
+            val x = (point["x"] as? Number)?.toFloat() ?: return@mapNotNull null
+            val y = (point["y"] as? Number)?.toFloat() ?: return@mapNotNull null
+            Pair(x, y)
+        }
+
+    return StrokeData(points = points, color = color, width = width)
+}
+// ///////////////////////////////////////////////////////////
 
 // TODO: change to send over Firebase to other phones and change name to "Send sketch"
 fun setLockScreenWallpaper(
