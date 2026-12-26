@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.toColorInt
 import com.google.firebase.Firebase
@@ -45,6 +47,11 @@ import com.google.firebase.firestore.firestore
 import androidx.compose.ui.graphics.drawscope.Stroke as ComposeStroke
 
 const val DEFAULT_STROKE_WIDTH = 12f
+private const val DOC_FOR_ME = "to_pablo"
+private const val DOC_FOR_HER = "to_lucie"
+
+private const val LABEL_ME = "This is Pablo's phone"
+private const val LABEL_HER = "This is Lucie's phone"
 
 data class StrokeData(
     val color: Long,
@@ -89,8 +96,12 @@ fun NoteScreen() {
     // currentPoints holds the points of the stroke currently being drawn.
     var currentPoints by remember { mutableStateOf(listOf<Offset>()) }
     val activeColor = Color.White
-    val myOutbox = "outbox"
-    val myInbox = "outbox"
+
+    val prefs = remember { context.getSharedPreferences("sketch_prefs", Context.MODE_PRIVATE) }
+    var isMyPhone by remember { mutableStateOf(prefs.getBoolean("is_my_phone", true)) }
+
+    val myOutbox = if (isMyPhone) DOC_FOR_HER else DOC_FOR_ME
+    val myInbox = if (isMyPhone) DOC_FOR_ME else DOC_FOR_HER
 
     DisposableEffect(myInbox) {
         val registration =
@@ -162,6 +173,22 @@ fun NoteScreen() {
                 points = currentPoints,
                 color = activeColor,
                 width = DEFAULT_STROKE_WIDTH,
+            )
+        }
+        TextButton(
+            onClick = {
+                val next = !isMyPhone
+                isMyPhone = next
+                prefs.edit { putBoolean("is_my_phone", next) }
+            },
+            modifier =
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 48.dp, end = 16.dp),
+        ) {
+            Text(
+                text = if (isMyPhone) "$LABEL_ME → Sends to her" else "$LABEL_HER → Sends to Pablo",
+                color = Color.White.copy(alpha = 0.7f),
             )
         }
 
@@ -294,7 +321,6 @@ fun strokeFromFirestoreMap(entry: Any?): StrokeData? {
 }
 // ///////////////////////////////////////////////////////////
 
-// TODO: change to send over Firebase to other phones and change name to "Send sketch"
 fun setLockScreenWallpaper(
     context: Context,
     strokes: List<StrokeData>,
