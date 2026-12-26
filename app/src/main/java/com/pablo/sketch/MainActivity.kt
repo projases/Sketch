@@ -2,7 +2,6 @@ package com.pablo.sketch
 
 import android.app.WallpaperManager
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Paint
 import android.os.Bundle
 import android.widget.Toast
@@ -11,11 +10,21 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -26,10 +35,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toColorInt
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.firestore
 import androidx.compose.ui.graphics.drawscope.Stroke as ComposeStroke
+
+const val DEFAULT_STROKE_WIDTH = 12f
 
 data class StrokeData(
     val color: Long,
@@ -55,6 +68,21 @@ fun NoteScreen() {
     // currentPoints holds the points of the stroke currently being drawn.
     var currentPoints by remember { mutableStateOf(listOf<Offset>()) }
     val activeColor = Color.White
+    val myOutbox = "outbox"
+    val myInbox = "outbox"
+
+    DisposableEffect(myInbox) {
+        val registration =
+            listenForSketches(myInbox) { newStrokes ->
+                if (newStrokes.isNotEmpty()) {
+                    setLockScreenWallpaper(context, newStrokes)
+                    Toast.makeText(context, "New sketch received!", Toast.LENGTH_SHORT).show()
+                }
+            }
+        onDispose {
+            registration.remove()
+        }
+    }
 
     Box(
         modifier =
@@ -82,7 +110,7 @@ fun NoteScreen() {
                             onDragEnd = {
                                 // min two points to make a stroke
                                 if (currentPoints.size > 1) {
-                                    // normaliza vector for different screen sizes
+                                    // normalize vector for different screen sizes
                                     val normalized =
                                         currentPoints.map {
                                             (it.x / size.width) to (it.y / size.height)
@@ -168,13 +196,23 @@ fun NoteScreen() {
             // TODO: change name to "Send sketch"
             Button(
                 onClick = {
-                    val ok = setLockScreenWallpaper(context, strokes)
-                    val msg = if (ok) "Lockscreen updated!" else "Failed to set wallpaper"
-                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    // val ok = setLockScreenWallpaper(context, strokes)
+                    // val msg = if (ok) "Lockscreen updated!" else "Failed to set wallpaper"
+                    if (strokes.isNotEmpty()) {
+                        uploadSketch(
+                            documentId = myOutbox,
+                            strokes = strokes,
+                            onSuccess = {
+                                Toast.makeText(context, "Sketch sent!", Toast.LENGTH_SHORT).show()
+                            },
+                            onFailure = { e ->
+                                Toast.makeText(context, "Failed to send sketch: ${e.message}", Toast.LENGTH_SHORT).show()
+                            },
+                        )
+                    }
                 },
-                modifier = Modifier.weight(1f),
             ) {
-                Text("Set Lockscreen")
+                Text("Send")
             }
         }
     }
@@ -187,6 +225,8 @@ fun uploadSketch(
     onFailure: (Exception) -> Unit,
 ) {
     val db = Firebase.firestore
+
+    // Convert strokes to Firestore-friendly map.
     val payload =
         hashMapOf(
             "updatedAt" to System.currentTimeMillis(),
@@ -202,6 +242,7 @@ fun uploadSketch(
                     )
                 },
         )
+
     db
         .collection("notes")
         .document(documentId)
@@ -212,36 +253,42 @@ fun uploadSketch(
 
 fun listenForSketches(
     documentId: String,
-    onUpdate: (List<StrokeData>) -> Unit,
+    onNewSketch: (List<StrokeData>) -> Unit,
 ): ListenerRegistration {
     val db = Firebase.firestore
+
     return db
         .collection("notes")
         .document(documentId)
-        .addSnapshotListener { snapshot, e ->
-            if (e != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+        .addSnapshotListener { snapshot, error ->
+            // stop updating if there's an error or the document doesn't exist
+            if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
 
-            @Suppress("UNCHECKED_CAST")
-            val strokesData = snapshot.get("strokes") as? List> ?: return@addSnapshotListener
+            // get the strokes data from the snapshot
+            val strokesData = snapshot.get("strokes") as? List<*> ?: return@addSnapshotListener
 
-            val strokes = strokesData.mapNotNull { strokeMap ->
-                val color = (strokeMap["color"] as? Number)?.toLong() ?: return@mapNotNull null
-                val width = (strokeMap["width"] as? Number)?.toFloat() ?: 12f
-                @Suppress("UNCHECKED_CAST")
-                val pointsData = strokeMap["points"] as? List> ?: return@mapNotNull null
-                val points = pointsData.mapNotNull { point ->
-                    val x = (point["x"] as? Number)?.toFloat() ?: return@mapNotNull null
-                    val y = (point["y"] as? Number)?.toFloat() ?: return@mapNotNull null
-                    Pair(x, y)
+            // convert the strokes data to a list of StrokeData objects
+            val strokes =
+                strokesData.mapNotNull { strokeMap ->
+                    val map = strokeMap as? Map<*, *> ?: return@mapNotNull null
+
+                    val color = (map["color"] as? Number)?.toLong() ?: return@mapNotNull null
+                    val width = (map["width"] as? Number)?.toFloat() ?: DEFAULT_STROKE_WIDTH
+                    val pointsData = map["points"] as? List<*> ?: return@mapNotNull null
+
+                    val points =
+                        pointsData.mapNotNull { pointItem ->
+                            val point = pointItem as? Map<*, *> ?: return@mapNotNull null
+                            val x = (point["x"] as? Number)?.toFloat() ?: return@mapNotNull null
+                            val y = (point["y"] as? Number)?.toFloat() ?: return@mapNotNull null
+                            Pair(x, y)
+                        }
+
+                    StrokeData(points = points, color = color, width = width)
                 }
-
-                StrokeData(points = points, color = color, width = width)
-            }
-            onUpdate(strokes)
+            onNewSketch(strokes)
         }
 }
-
-            
 
 // TODO: change to send over Firebase to other phones and change name to "Send sketch"
 fun setLockScreenWallpaper(
@@ -254,9 +301,9 @@ fun setLockScreenWallpaper(
         val width = metrics.widthPixels
         val height = metrics.heightPixels
 
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height)
         val canvas = android.graphics.Canvas(bitmap)
-        canvas.drawColor(android.graphics.Color.parseColor("#121212"))
+        canvas.drawColor("#121212".toColorInt())
 
         val paint =
             // create a paint object with anti-aliasing and round caps and joins for smooth strokes
