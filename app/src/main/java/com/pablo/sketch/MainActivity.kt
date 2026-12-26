@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,25 @@ class MainActivity : ComponentActivity() {
             NoteScreen()
         }
     }
+}
+
+private fun DrawScope.drawStroke(
+    points: List<Offset>,
+    color: Color,
+    width: Float,
+) {
+    if (points.size <= 1) return
+    val path = buildPath(points)
+    drawPath(
+        path = path,
+        color = color,
+        style =
+            ComposeStroke(
+                width = width,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            ),
+    )
 }
 
 @Composable
@@ -118,7 +139,7 @@ fun NoteScreen() {
                                     strokes = strokes +
                                         StrokeData(
                                             color = 0xFFFFFFFFL,
-                                            width = 14f,
+                                            width = DEFAULT_STROKE_WIDTH,
                                             points = normalized,
                                         )
                                 }
@@ -127,55 +148,22 @@ fun NoteScreen() {
                         )
                     },
         ) {
-            // TODO: Extract common logic to functions
-
             // keep state of the current canvas
             strokes.forEach { stroke ->
-                if (stroke.points.size > 1) {
-                    // create a path from the normalized points for the current screen size
-
-                    val path =
-                        Path().apply {
-                            moveTo(stroke.points.first().first * size.width, stroke.points.first().second * size.height)
-                            stroke.points.drop(1).forEach { (nx, ny) ->
-                                lineTo(nx * size.width, ny * size.height)
-                            }
-                        }
-                    drawPath(
-                        path = path,
-                        color = Color(stroke.color),
-                        // make it look like a pencil stroke with round caps and joins
-                        style =
-                            ComposeStroke(
-                                width = stroke.width,
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                    )
-                }
-            }
-
-            // draw the current stroke if in progress
-            if (currentPoints.size > 1) {
-                val path =
-                    Path().apply {
-                        moveTo(currentPoints.first().x, currentPoints.first().y)
-                        currentPoints.drop(1).forEach { lineTo(it.x, it.y) }
-                    }
-                drawPath(
-                    path = path,
-                    color = activeColor,
-                    style =
-                        ComposeStroke(
-                            width = 14f,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
-                        ),
+                drawStroke(
+                    points = scalePoints(stroke.points, size.width, size.height),
+                    color = Color(stroke.color),
+                    width = stroke.width,
                 )
             }
-        }
 
-        // End TODO
+            // draw the current stroke being drawn
+            drawStroke(
+                points = currentPoints,
+                color = activeColor,
+                width = DEFAULT_STROKE_WIDTH,
+            )
+        }
 
         // Buttons layout at the bottom of the screen
         Row(
@@ -192,9 +180,9 @@ fun NoteScreen() {
             ) {
                 Text("Clear", color = Color.White)
             }
-            // Set the lockscreen wallpaper on current phone
-            // TODO: change name to "Send sketch"
+            // Sets the lockscreen wallpaper on current phone
             Button(
+                modifier = Modifier.weight(1f),
                 onClick = {
                     // val ok = setLockScreenWallpaper(context, strokes)
                     // val msg = if (ok) "Lockscreen updated!" else "Failed to set wallpaper"
@@ -218,6 +206,21 @@ fun NoteScreen() {
     }
 }
 
+fun buildPath(points: List<Offset>): Path =
+    Path().apply {
+        if (points.isNotEmpty()) {
+            moveTo(points.first().x, points.first().y)
+            points.drop(1).forEach { lineTo(it.x, it.y) }
+        }
+    }
+
+fun scalePoints(
+    points: List<Pair<Float, Float>>,
+    width: Float,
+    height: Float,
+): List<Offset> = points.map { (nx, ny) -> Offset(nx * width, ny * height) }
+
+// ///////////  Messaging and Firebase logic //////////////////////////////////////////
 fun uploadSketch(
     documentId: String,
     strokes: List<StrokeData>,
@@ -263,19 +266,21 @@ fun listenForSketches(
             onNewSketch(strokes)
         }
 }
+// ///////////////////////////////////////////////////////////
 
 // ////// Serialization logic////////////////////////////////////
-fun StrokData.toFirestoreMap(): Map<String, Any> =
+fun StrokeData.toFirestoreMap(): Map<String, Any> =
     hashMapOf(
         "color" to color,
         "width" to width,
         "points" to points.map { (x, y) -> hashMapOf("x" to x, "y" to y) },
     )
 
-fun strokeFromFirestoreMap(map: Map<String, Any>): StrokeData? {
-    val color = (map["color"] as? Number)?.toLong() ?: return null
-    val width = (map["width"] as? Number)?.toFloat() ?: DEFAULT_STROKE_WIDTH
-    val pointsData = map["points"] as? List<*> ?: return null
+fun strokeFromFirestoreMap(entry: Any?): StrokeData? {
+    val strokeMap = entry as? Map<*, *> ?: return null
+    val color = (strokeMap["color"] as? Number)?.toLong() ?: return null
+    val width = (strokeMap["width"] as? Number)?.toFloat() ?: DEFAULT_STROKE_WIDTH
+    val pointsData = strokeMap["points"] as? List<*> ?: return null
 
     val points =
         pointsData.mapNotNull { pointItem ->
@@ -316,15 +321,10 @@ fun setLockScreenWallpaper(
         strokes.forEach { stroke ->
             // skip strokes with less than 2 points
             if (stroke.points.size < 2) return@forEach
+            val scaledPoints = scalePoints(stroke.points, width.toFloat(), height.toFloat())
+            val path = buildPath(scaledPoints).asAndroidPath()
             paint.color = stroke.color.toInt()
             paint.strokeWidth = stroke.width
-
-            val path = android.graphics.Path()
-            val first = stroke.points.first()
-            path.moveTo(first.first * width, first.second * height)
-            stroke.points.drop(1).forEach { (nx, ny) ->
-                path.lineTo(nx * width, ny * height)
-            }
             canvas.drawPath(path, paint)
         }
 
