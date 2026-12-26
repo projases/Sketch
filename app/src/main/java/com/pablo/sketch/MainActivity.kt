@@ -26,6 +26,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.google.firebase.Firebase
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.firestore
 import androidx.compose.ui.graphics.drawscope.Stroke as ComposeStroke
 
 data class StrokeData(
@@ -176,6 +179,69 @@ fun NoteScreen() {
         }
     }
 }
+
+fun uploadSketch(
+    documentId: String,
+    strokes: List<StrokeData>,
+    onSuccess: () -> Unit,
+    onFailure: (Exception) -> Unit,
+) {
+    val db = Firebase.firestore
+    val payload =
+        hashMapOf(
+            "updatedAt" to System.currentTimeMillis(),
+            "strokes" to
+                strokes.map { stroke ->
+                    hashMapOf(
+                        "color" to stroke.color,
+                        "width" to stroke.width,
+                        "points" to
+                            stroke.points.map { (x, y) ->
+                                hashMapOf("x" to x, "y" to y)
+                            },
+                    )
+                },
+        )
+    db
+        .collection("notes")
+        .document(documentId)
+        .set(payload)
+        .addOnSuccessListener { onSuccess() }
+        .addOnFailureListener { e -> onFailure(e) }
+}
+
+fun listenForSketches(
+    documentId: String,
+    onUpdate: (List<StrokeData>) -> Unit,
+): ListenerRegistration {
+    val db = Firebase.firestore
+    return db
+        .collection("notes")
+        .document(documentId)
+        .addSnapshotListener { snapshot, e ->
+            if (e != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+
+            @Suppress("UNCHECKED_CAST")
+            val strokesData = snapshot.get("strokes") as? List> ?: return@addSnapshotListener
+
+            val strokes = strokesData.mapNotNull { strokeMap ->
+                val color = (strokeMap["color"] as? Number)?.toLong() ?: return@mapNotNull null
+                val width = (strokeMap["width"] as? Number)?.toFloat() ?: 12f
+                @Suppress("UNCHECKED_CAST")
+                val pointsData = strokeMap["points"] as? List> ?: return@mapNotNull null
+                val points = pointsData.mapNotNull { point ->
+                    val x = (point["x"] as? Number)?.toFloat() ?: return@mapNotNull null
+                    val y = (point["y"] as? Number)?.toFloat() ?: return@mapNotNull null
+                    Pair(x, y)
+                }
+
+                StrokeData(points = points, color = color, width = width)
+            }
+            onUpdate(strokes)
+        }
+}
+
+            
 
 // TODO: change to send over Firebase to other phones and change name to "Send sketch"
 fun setLockScreenWallpaper(
