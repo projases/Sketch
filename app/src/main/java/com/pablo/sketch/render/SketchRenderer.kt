@@ -11,6 +11,7 @@ import com.pablo.sketch.model.StrokeData
 
 const val SKETCH_BACKGROUND = 0xFF121212L
 
+// Build a Path from a list of points
 fun buildPath(points: List<Offset>): Path =
     Path().apply {
         if (points.isNotEmpty()) {
@@ -19,6 +20,7 @@ fun buildPath(points: List<Offset>): Path =
         }
     }
 
+// Scale points from normalized coordinates (0..1) to actual pixel coordinates based on the given width and height.
 fun scalePoints(
     points: List<Pair<Float, Float>>,
     width: Float,
