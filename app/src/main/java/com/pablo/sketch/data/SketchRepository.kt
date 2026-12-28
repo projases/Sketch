@@ -34,7 +34,7 @@ fun uploadSketch(
 
 fun listenForSketches(
     documentId: String,
-    onNewSketch: (List<StrokeData>) -> Unit,
+    onNewSketch: (List<StrokeData>, Long) -> Unit,
 ): ListenerRegistration {
     val db = Firebase.firestore
 
@@ -47,10 +47,12 @@ fun listenForSketches(
 
             // get the strokes data from the snapshot
             val strokesData = snapshot.get("strokes") as? List<*> ?: return@addSnapshotListener
+            // get the updatedAt timestamp from the snapshot
+            val updatedAt = snapshot.getLong("updatedAt") ?: return@addSnapshotListener
 
             // convert the strokes data to a list of StrokeData objects
             val strokes = strokesData.mapNotNull(::strokeFromFirestoreMap)
-            onNewSketch(strokes)
+            onNewSketch(strokes, updatedAt)
         }
 }
 
