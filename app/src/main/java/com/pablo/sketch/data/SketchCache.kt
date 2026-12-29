@@ -1,6 +1,10 @@
 package com.pablo.sketch.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import androidx.core.content.edit
+import com.pablo.sketch.model.StrokeData
+import com.pablo.sketch.render.renderSketchBitmap
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.max
@@ -21,12 +25,9 @@ fun sketchFile(
 fun lastAppliedAt(
     context: Context,
     documentId: String,
-): Long {
-    return
-    context
-        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .getLong(KEY_LAST_APPLIED + documentId, 0L)
-}
+) = context
+    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    .getLong(KEY_LAST_APPLIED + documentId, 0L)
 
 // Check if the sketch should be applied based on the updatedAt timestamp
 fun shouldApplySketch(

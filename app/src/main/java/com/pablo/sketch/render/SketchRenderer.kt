@@ -31,6 +31,7 @@ fun renderSketchBitmap(
     strokes: List<StrokeData>,
     width: Int,
     height: Int,
+    strokeScale: Float = 1f,
 ): Bitmap {
     val bitmap = createBitmap(width, height)
     val canvas = Canvas(bitmap)
@@ -50,7 +51,7 @@ fun renderSketchBitmap(
         val scaledPoints = scalePoints(stroke.points, width.toFloat(), height.toFloat())
         val path = buildPath(scaledPoints).asAndroidPath()
         paint.color = stroke.color.toInt()
-        paint.strokeWidth = stroke.width
+        paint.strokeWidth = stroke.width * strokeScale
         canvas.drawPath(path, paint)
     }
 

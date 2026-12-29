@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke as ComposeStroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -40,6 +39,7 @@ import com.pablo.sketch.model.StrokeData
 import com.pablo.sketch.render.SKETCH_BACKGROUND
 import com.pablo.sketch.render.buildPath
 import com.pablo.sketch.render.scalePoints
+import androidx.compose.ui.graphics.drawscope.Stroke as ComposeStroke
 
 private fun DrawScope.drawStroke(
     points: List<Offset>,
@@ -77,7 +77,7 @@ fun NoteScreen() {
 
     DisposableEffect(myInbox) {
         val registration =
-            listenForSketches(myInbox) { newStrokes ->
+            listenForSketches(myInbox) { newStrokes, id ->
                 if (newStrokes.isNotEmpty()) {
                     setLockScreenWallpaper(context, newStrokes)
                     Toast.makeText(context, "New sketch received!", Toast.LENGTH_SHORT).show()
@@ -179,7 +179,7 @@ fun NoteScreen() {
             ) {
                 Text("Clear", color = Color.White)
             }
-            // Sets the lockscreen wallpaper on current phone
+            // Send button to upload the sketch to Firestore
             Button(
                 modifier = Modifier.weight(1f),
                 onClick = {
