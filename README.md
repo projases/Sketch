@@ -30,7 +30,7 @@ flowchart TB
     delivery["SketchDelivery.kt<br/>handleIncoming: dedupe + cache"]
 
     subgraph outputs["System outputs"]
-        wallpaper["WallpaperController.kt"]
+        wallpaper["WallpaperAdapter.kt"]
         widget["SketchWidget"]
         notifier["SketchNotifier.kt (M2)"]
     end
